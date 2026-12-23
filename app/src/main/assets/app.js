@@ -890,6 +890,55 @@ window.toggleFill = async () => {
   } catch (e) { showError('채우기 기능을 열지 못했어요.', e); }
 };
 
+// =================================================================== 맨 위 / 맨 아래 버튼
+
+function initJump() {
+  const jump = $('#jump');
+  const vv = window.visualViewport;
+  const sheet = () => $('.sheet'); // 엑셀은 표 안쪽이 스크롤됨
+
+  // 스크롤할 게 있을 때만 보이고, 확대해도 같은 크기로 오른쪽 아래에 붙음
+  const place = () => {
+    const el = sheet() || document.scrollingElement;
+    jump.hidden = el.scrollHeight - el.clientHeight < 60;
+    const s = vv ? vv.scale : 1;
+    const x = vv ? vv.offsetLeft + vv.width : innerWidth;
+    const y = vv ? vv.offsetTop + vv.height : innerHeight;
+    jump.style.transform = `translate(${x}px, ${y}px) scale(${1 / s}) translate(-100%, -100%)`;
+  };
+  let queued = false;
+  const q = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; place(); }); } };
+  vv?.addEventListener('resize', q);
+  vv?.addEventListener('scroll', q);
+  addEventListener('resize', q);
+  addEventListener('scroll', q, { passive: true });
+  new ResizeObserver(q).observe(pagesEl);
+  new MutationObserver(q).observe(pagesEl, { childList: true, subtree: true });
+  q();
+
+  const go = (bottom) => {
+    const box = sheet();
+    if (box) box.scrollTop = bottom ? box.scrollHeight : 0;
+    else pagesEl.scrollIntoView({ block: bottom ? 'end' : 'start', inline: 'nearest' }); // 확대 상태에서도 끝까지 감
+  };
+  // 이동한 뒤 쪽 높이가 바뀔 수 있어서 잠깐 동안 끝에 맞춰 줌. 화면을 만지면 바로 멈춤
+  let until = 0;
+  for (const ev of ['pointerdown', 'touchstart', 'wheel']) addEventListener(ev, () => { until = 0; }, { capture: true, passive: true });
+  jump.addEventListener('pointerdown', (e) => e.preventDefault()); // 수정 중 키보드가 내려가지 않게
+  jump.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const bottom = !!b.dataset.end;
+    until = performance.now() + 1000;
+    const settle = () => {
+      if (performance.now() > until) return;
+      go(bottom);
+      requestAnimationFrame(settle);
+    };
+    settle();
+  };
+}
+
 // =================================================================== 시작
 
-if (docId) openDoc(); else home();
+if (docId) { initJump(); openDoc(); } else home();
